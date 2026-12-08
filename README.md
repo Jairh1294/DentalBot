@@ -198,4 +198,4 @@ Este flujo procesa datos personales y de salud, que pasan por servicios de terce
 
 ## 📄 Licencia
 
-[MIT / la que elijas]
+[MIT]
