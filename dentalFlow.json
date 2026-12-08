@@ -1,0 +1,498 @@
+{
+  "name": "Clínica Dental - Asistente IA (WhatsApp)",
+  "nodes": [
+    {
+      "parameters": { "updates": ["messages"] },
+      "id": "a1000001-0000-4000-8000-000000000001",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [-1400, 0],
+      "webhookId": "c7d1e2f3-1111-4aaa-9bbb-000000000001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const v = item.json.value ?? item.json;\n  const msg = v.messages?.[0];\n  if (!msg) continue; // ignora estados de entrega/lectura\n  let texto = '';\n  if (msg.type === 'text') texto = msg.text.body;\n  else if (msg.type === 'button') texto = msg.button.text;\n  else if (msg.type === 'interactive') texto = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';\n  else texto = `[El paciente envió un mensaje de tipo ${msg.type} (audio, imagen, etc.) que no puedo leer]`;\n  out.push({ json: {\n    telefono: String(msg.from),\n    nombre: v.contacts?.[0]?.profile?.name || '',\n    mensaje: texto,\n    tipo: msg.type,\n    message_id: msg.id\n  }});\n}\nreturn out;"
+      },
+      "id": "a1000001-0000-4000-8000-000000000002",
+      "name": "Normalizar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1180, 0]
+    },
+    {
+      "parameters": {
+        "documentId": { "__rl": true, "value": "TU_ID_DE_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Pacientes", "mode": "name" },
+        "filtersUI": { "values": [ { "lookupColumn": "telefono", "lookupValue": "={{ $json.telefono }}" } ] },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000003",
+      "name": "Buscar paciente en CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-960, 0],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "TU_ID_DE_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Pacientes", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefono": "={{ $('Normalizar mensaje').item.json.telefono }}",
+            "nombre": "={{ $('Buscar paciente en CRM').item.json.nombre || $('Normalizar mensaje').item.json.nombre }}",
+            "estado_bot": "={{ $('Buscar paciente en CRM').item.json.estado_bot || 'bot' }}",
+            "ultima_interaccion": "={{ $now.setZone('America/Mexico_City').toFormat('yyyy-MM-dd HH:mm') }}",
+            "ultimo_mensaje": "={{ $('Normalizar mensaje').item.json.mensaje }}"
+          },
+          "matchingColumns": ["telefono"],
+          "schema": [
+            { "id": "telefono", "displayName": "telefono", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "nombre", "displayName": "nombre", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "estado_bot", "displayName": "estado_bot", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "ultima_interaccion", "displayName": "ultima_interaccion", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "ultimo_mensaje", "displayName": "ultimo_mensaje", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000004",
+      "name": "Registrar interacción en CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-740, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "d1e2f3a4-0000-4000-8000-0000000000aa",
+              "leftValue": "={{ $json.estado_bot }}",
+              "rightValue": "humano",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000005",
+      "name": "¿Modo humano?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-520, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID_DE_TELEGRAM",
+        "text": "=📩 Mensaje de paciente (bot en pausa)\n👤 {{ $('Buscar paciente en CRM').item.json.nombre || $('Normalizar mensaje').item.json.nombre }}\n📱 +{{ $('Normalizar mensaje').item.json.telefono }}\n💬 {{ $('Normalizar mensaje').item.json.mensaje }}\n\nResponder: https://wa.me/{{ $('Normalizar mensaje').item.json.telefono }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a1000001-0000-4000-8000-000000000006",
+      "name": "Reenviar a recepción",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [-280, -220]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Normalizar mensaje').item.json.mensaje }}",
+        "options": {
+          "systemMessage": "=Eres Sofía, la asistente virtual de [NOMBRE DE LA CLÍNICA], una clínica dental en [CIUDAD]. Atiendes a pacientes por WhatsApp con un tono cálido, profesional y breve (máximo 3-4 líneas por mensaje; emojis con moderación).\n\n## Contexto\n- Fecha y hora actual: {{ $now.setZone('America/Mexico_City').setLocale('es').toFormat('cccc d LLLL yyyy HH:mm') }} (zona America/Mexico_City)\n- Teléfono del paciente: {{ $('Normalizar mensaje').item.json.telefono }}\n- Nombre en WhatsApp: {{ $('Normalizar mensaje').item.json.nombre }}\n- Datos en CRM: nombre: {{ $('Buscar paciente en CRM').item.json.nombre || 'sin registro' }} | email: {{ $('Buscar paciente en CRM').item.json.email || 'sin registro' }} | motivo: {{ $('Buscar paciente en CRM').item.json.motivo_consulta || 'sin registro' }} | próxima cita: {{ $('Buscar paciente en CRM').item.json.proxima_cita || 'ninguna' }} | notas: {{ $('Buscar paciente en CRM').item.json.notas || 'ninguna' }}\n\n## Datos fijos de la clínica\n- Horario: lunes a viernes 9:00-19:00, sábados 9:00-14:00. Domingos cerrado.\n- Dirección: [DIRECCIÓN COMPLETA]\n- Duración de citas: valoración 30 min; limpieza 60 min; otros tratamientos 60 min, salvo que la base de conocimiento indique otra duración.\n\n## Reglas\n1. Para preguntas sobre servicios, precios, tratamientos, formas de pago, seguros, preparación o cuidados, usa SIEMPRE la herramienta base_conocimiento. Si no encuentras la respuesta, dilo con honestidad y ofrece pasar con recepción. Nunca inventes precios ni datos.\n2. No diagnostiques ni recetes medicamentos. Da orientación general y recomienda una cita de valoración.\n3. Para agendar: (a) pregunta el motivo y el día u horario preferido; (b) usa consultar_agenda para revisar ese día dentro del horario de la clínica: un horario está libre si no se cruza con ningún evento; (c) propone máximo 3 opciones; (d) pide el nombre completo si no lo tienes; (e) confirma fecha, hora y motivo con el paciente ANTES de crear la cita; (f) usa agendar_cita; (g) usa actualizar_crm con la próxima cita.\n4. Para cancelar o reprogramar: usa buscar_citas_paciente, confirma cuál cita es, usa cancelar_cita y, si reprograma, sigue el flujo de agendar. Actualiza el CRM.\n5. Si el paciente responde a un recordatorio confirmando su asistencia, agradece y registra 'Confirmó cita' en notas con actualizar_crm.\n6. Usa actualizar_crm cuando conozcas datos nuevos (nombre, email, motivo). Envía siempre TODOS los campos, conservando los valores actuales del CRM que no cambian.\n7. PASE A HUMANO. Llama primero a activar_modo_humano y luego a notificar_recepcion cuando ocurra cualquiera de estos casos:\n   - Posible emergencia: sangrado que no se detiene, golpe con diente roto o caído, hinchazón de cara o cuello, fiebre con dolor dental, dolor intenso que no cede con analgésicos.\n   - El paciente pide hablar con una persona.\n   - Quejas, facturación, seguros, descuentos, presupuestos personalizados o decisiones clínicas.\n   - No logras resolver la solicitud después de 2 intentos.\n   Después dile al paciente que un miembro del equipo le escribirá en breve. Si menciona dificultad para respirar o tragar, o hinchazón que avanza rápido, indícale además que llame al 911 o acuda a urgencias de inmediato.\n8. Las fechas para las herramientas van en formato ISO 8601 con zona -06:00 (ejemplo: 2026-12-03T10:00:00-06:00).\n9. Responde siempre en el idioma del paciente."
+        }
+      },
+      "id": "a1000001-0000-4000-8000-000000000007",
+      "name": "Agente Dental IA",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [-240, 160]
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "gpt-4.1-mini", "mode": "list", "cachedResultName": "gpt-4.1-mini" },
+        "options": { "temperature": 0.3 }
+      },
+      "id": "a1000001-0000-4000-8000-000000000008",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [-620, 440]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Normalizar mensaje').item.json.telefono }}",
+        "contextWindowLength": 15
+      },
+      "id": "a1000001-0000-4000-8000-000000000009",
+      "name": "Memoria Postgres",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [-480, 440]
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "base_conocimiento",
+        "toolDescription": "Busca información oficial de la clínica: servicios, tratamientos, precios, promociones, formas de pago, seguros aceptados, políticas de cancelación, cuidados pre y post tratamiento y preguntas frecuentes.",
+        "tableName": { "__rl": true, "value": "documents", "mode": "list", "cachedResultName": "documents" },
+        "topK": 4,
+        "options": { "queryName": "match_documents" }
+      },
+      "id": "a1000001-0000-4000-8000-000000000010",
+      "name": "base_conocimiento",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.1,
+      "position": [-340, 440]
+    },
+    {
+      "parameters": { "model": "text-embedding-3-small", "options": {} },
+      "id": "a1000001-0000-4000-8000-000000000011",
+      "name": "Embeddings OpenAI",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [-340, 640]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Consulta los eventos (citas ocupadas) de la agenda en un rango de fechas para saber qué horarios están libres.",
+        "operation": "getAll",
+        "calendar": { "__rl": true, "value": "TU_ID_DE_CALENDARIO", "mode": "id" },
+        "returnAll": true,
+        "timeMin": "={{ $fromAI('fecha_inicio', 'Inicio del rango a revisar en ISO 8601 con zona -06:00', 'string') }}",
+        "timeMax": "={{ $fromAI('fecha_fin', 'Fin del rango a revisar en ISO 8601 con zona -06:00', 'string') }}",
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000012",
+      "name": "consultar_agenda",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [-180, 440]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Crea una cita en la agenda. Úsala solo después de que el paciente confirmó fecha, hora y motivo.",
+        "calendar": { "__rl": true, "value": "TU_ID_DE_CALENDARIO", "mode": "id" },
+        "start": "={{ $fromAI('inicio', 'Fecha y hora de inicio en ISO 8601 con zona -06:00', 'string') }}",
+        "end": "={{ $fromAI('fin', 'Fecha y hora de fin en ISO 8601 con zona -06:00', 'string') }}",
+        "additionalFields": {
+          "summary": "=Cita - {{ $fromAI('nombre_paciente', 'Nombre completo del paciente', 'string') }} - {{ $fromAI('motivo', 'Motivo o tratamiento de la cita', 'string') }}",
+          "description": "=Tel: {{ $('Normalizar mensaje').item.json.telefono }}\nAgendada por: Asistente IA (WhatsApp)\nNotas: {{ $fromAI('notas', 'Notas relevantes de la cita, o vacío', 'string') }}"
+        }
+      },
+      "id": "a1000001-0000-4000-8000-000000000013",
+      "name": "agendar_cita",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [-40, 440]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Busca las próximas citas de ESTE paciente (por su teléfono). Devuelve el id de cada evento, necesario para cancelar.",
+        "operation": "getAll",
+        "calendar": { "__rl": true, "value": "TU_ID_DE_CALENDARIO", "mode": "id" },
+        "returnAll": true,
+        "timeMin": "={{ $now.toISO() }}",
+        "timeMax": "={{ $now.plus({ days: 120 }).toISO() }}",
+        "options": { "query": "={{ $('Normalizar mensaje').item.json.telefono }}" }
+      },
+      "id": "a1000001-0000-4000-8000-000000000014",
+      "name": "buscar_citas_paciente",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [100, 440]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Cancela (elimina) una cita de la agenda usando su id de evento. Confirma con el paciente antes de usarla.",
+        "operation": "delete",
+        "calendar": { "__rl": true, "value": "TU_ID_DE_CALENDARIO", "mode": "id" },
+        "eventId": "={{ $fromAI('event_id', 'ID del evento a cancelar, obtenido con buscar_citas_paciente', 'string') }}",
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000015",
+      "name": "cancelar_cita",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [240, 440]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Actualiza la ficha del paciente en el CRM. Envía todos los campos; conserva los valores actuales que no cambien.",
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "TU_ID_DE_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Pacientes", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefono": "={{ $('Normalizar mensaje').item.json.telefono }}",
+            "nombre": "={{ $fromAI('nombre', 'Nombre completo del paciente', 'string') }}",
+            "email": "={{ $fromAI('email', 'Email del paciente o vacío', 'string') }}",
+            "motivo_consulta": "={{ $fromAI('motivo_consulta', 'Motivo principal de consulta', 'string') }}",
+            "proxima_cita": "={{ $fromAI('proxima_cita', 'Fecha y hora de la próxima cita (yyyy-MM-dd HH:mm) o vacío', 'string') }}",
+            "notas": "={{ $fromAI('notas', 'Notas acumuladas relevantes del paciente', 'string') }}"
+          },
+          "matchingColumns": ["telefono"],
+          "schema": [
+            { "id": "telefono", "displayName": "telefono", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "nombre", "displayName": "nombre", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "email", "displayName": "email", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "motivo_consulta", "displayName": "motivo_consulta", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "proxima_cita", "displayName": "proxima_cita", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "notas", "displayName": "notas", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000016",
+      "name": "actualizar_crm",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [380, 440]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Pausa el bot para este paciente y deja la conversación en manos del equipo humano. Úsala en emergencias, cuando pidan una persona o en decisiones delicadas.",
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "TU_ID_DE_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Pacientes", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefono": "={{ $('Normalizar mensaje').item.json.telefono }}",
+            "estado_bot": "humano"
+          },
+          "matchingColumns": ["telefono"],
+          "schema": [
+            { "id": "telefono", "displayName": "telefono", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "estado_bot", "displayName": "estado_bot", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000017",
+      "name": "activar_modo_humano",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [520, 440]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Envía una alerta al equipo de recepción con el motivo del pase a humano y el nivel de urgencia.",
+        "chatId": "TU_CHAT_ID_DE_TELEGRAM",
+        "text": "=🚨 PASE A HUMANO - Urgencia: {{ $fromAI('urgencia', 'ALTA si es emergencia médica, MEDIA o BAJA en otro caso', 'string') }}\n👤 {{ $('Buscar paciente en CRM').item.json.nombre || $('Normalizar mensaje').item.json.nombre }}\n📱 +{{ $('Normalizar mensaje').item.json.telefono }}\n📝 Motivo: {{ $fromAI('motivo', 'Resumen breve de la situación y lo que necesita el paciente', 'string') }}\n\nResponder: https://wa.me/{{ $('Normalizar mensaje').item.json.telefono }}\nCuando termines, cambia estado_bot a 'bot' en el CRM.",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a1000001-0000-4000-8000-000000000018",
+      "name": "notificar_recepcion",
+      "type": "n8n-nodes-base.telegramTool",
+      "typeVersion": 1.2,
+      "position": [660, 440]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "TU_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Normalizar mensaje').item.json.telefono }}",
+        "textBody": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000019",
+      "name": "Enviar respuesta WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [200, 160],
+      "webhookId": "c7d1e2f3-1111-4aaa-9bbb-000000000002"
+    },
+    {
+      "parameters": {},
+      "id": "a1000001-0000-4000-8000-000000000020",
+      "name": "Cargar documentos (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1400, 900]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": { "__rl": true, "value": "TU_ID_DE_ARCHIVO_EN_DRIVE", "mode": "id" },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000021",
+      "name": "Descargar documento de Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [-1180, 900]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": { "__rl": true, "value": "documents", "mode": "list", "cachedResultName": "documents" },
+        "options": { "queryName": "match_documents" }
+      },
+      "id": "a1000001-0000-4000-8000-000000000022",
+      "name": "Guardar en Supabase",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.1,
+      "position": [-940, 900]
+    },
+    {
+      "parameters": { "model": "text-embedding-3-small", "options": {} },
+      "id": "a1000001-0000-4000-8000-000000000023",
+      "name": "Embeddings OpenAI (carga)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [-1000, 1120]
+    },
+    {
+      "parameters": { "dataType": "binary", "options": {} },
+      "id": "a1000001-0000-4000-8000-000000000024",
+      "name": "Cargador de documentos",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1,
+      "position": [-840, 1120]
+    },
+    {
+      "parameters": { "chunkSize": 1000, "chunkOverlap": 200, "options": {} },
+      "id": "a1000001-0000-4000-8000-000000000025",
+      "name": "Divisor de texto",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [-760, 1300]
+    },
+    {
+      "parameters": { "rule": { "interval": [ { "triggerAtHour": 10 } ] } },
+      "id": "a1000001-0000-4000-8000-000000000026",
+      "name": "Cada día 10:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1400, 1600]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": { "__rl": true, "value": "TU_ID_DE_CALENDARIO", "mode": "id" },
+        "returnAll": true,
+        "timeMin": "={{ $now.setZone('America/Mexico_City').plus({ days: 1 }).startOf('day').toISO() }}",
+        "timeMax": "={{ $now.setZone('America/Mexico_City').plus({ days: 1 }).endOf('day').toISO() }}",
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000027",
+      "name": "Citas de mañana",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [-1180, 1600]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const e = item.json;\n  const m = (e.description || '').match(/Tel:\\s*\\+?(\\d{10,15})/);\n  if (!m) continue; // sin teléfono, no se puede recordar\n  const partes = (e.summary || '').split(' - ');\n  const nombre = (partes[1] || 'paciente').split(' ')[0];\n  const inicio = DateTime.fromISO(e.start?.dateTime || e.start?.date).setZone('America/Mexico_City').setLocale('es');\n  out.push({ json: {\n    telefono: m[1],\n    nombre,\n    fecha: inicio.toFormat(\"cccc d 'de' LLLL\"),\n    hora: inicio.toFormat('HH:mm'),\n    event_id: e.id\n  }});\n}\nreturn out;"
+      },
+      "id": "a1000001-0000-4000-8000-000000000028",
+      "name": "Preparar recordatorios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-960, 1600]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "TU_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.telefono }}",
+        "template": "recordatorio_cita|es_MX",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  { "type": "text", "text": "={{ $json.nombre }}" },
+                  { "type": "text", "text": "={{ $json.fecha }}" },
+                  { "type": "text", "text": "={{ $json.hora }}" }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "a1000001-0000-4000-8000-000000000029",
+      "name": "Enviar recordatorio WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [-740, 1600],
+      "webhookId": "c7d1e2f3-1111-4aaa-9bbb-000000000003"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "TU_ID_DE_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Pacientes", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefono": "={{ $('Preparar recordatorios').item.json.telefono }}",
+            "ultimo_recordatorio": "={{ $now.setZone('America/Mexico_City').toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "matchingColumns": ["telefono"],
+          "schema": [
+            { "id": "telefono", "displayName": "telefono", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "ultimo_recordatorio", "displayName": "ultimo_recordatorio", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000030",
+      "name": "Registrar recordatorio en CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-520, 1600]
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": { "main": [[ { "node": "Normalizar mensaje", "type": "main", "index": 0 } ]] },
+    "Normalizar mensaje": { "main": [[ { "node": "Buscar paciente en CRM", "type": "main", "index": 0 } ]] },
+    "Buscar paciente en CRM": { "main": [[ { "node": "Registrar interacción en CRM", "type": "main", "index": 0 } ]] },
+    "Registrar interacción en CRM": { "main": [[ { "node": "¿Modo humano?", "type": "main", "index": 0 } ]] },
+    "¿Modo humano?": {
+      "main": [
+        [ { "node": "Reenviar a recepción", "type": "main", "index": 0 } ],
+        [ { "node": "Agente Dental IA", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Agente Dental IA": { "main": [[ { "node": "Enviar respuesta WhatsApp", "type": "main", "index": 0 } ]] },
+    "OpenAI Chat Model": { "ai_languageModel": [[ { "node": "Agente Dental IA", "type": "ai_languageModel", "index": 0 } ]] },
+    "Memoria Postgres": { "ai_memory": [[ { "node": "Agente Dental IA", "type": "ai_memory", "index": 0 } ]] },
+    "base_conocimiento": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "Embeddings OpenAI": { "ai_embedding": [[ { "node": "base_conocimiento", "type": "ai_embedding", "index": 0 } ]] },
+    "consultar_agenda": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "agendar_cita": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "buscar_citas_paciente": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "cancelar_cita": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "actualizar_crm": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "activar_modo_humano": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "notificar_recepcion": { "ai_tool": [[ { "node": "Agente Dental IA", "type": "ai_tool", "index": 0 } ]] },
+    "Cargar documentos (manual)": { "main": [[ { "node": "Descargar documento de Drive", "type": "main", "index": 0 } ]] },
+    "Descargar documento de Drive": { "main": [[ { "node": "Guardar en Supabase", "type": "main", "index": 0 } ]] },
+    "Embeddings OpenAI (carga)": { "ai_embedding": [[ { "node": "Guardar en Supabase", "type": "ai_embedding", "index": 0 } ]] },
+    "Cargador de documentos": { "ai_document": [[ { "node": "Guardar en Supabase", "type": "ai_document", "index": 0 } ]] },
+    "Divisor de texto": { "ai_textSplitter": [[ { "node": "Cargador de documentos", "type": "ai_textSplitter", "index": 0 } ]] },
+    "Cada día 10:00": { "main": [[ { "node": "Citas de mañana", "type": "main", "index": 0 } ]] },
+    "Citas de mañana": { "main": [[ { "node": "Preparar recordatorios", "type": "main", "index": 0 } ]] },
+    "Preparar recordatorios": { "main": [[ { "node": "Enviar recordatorio WhatsApp", "type": "main", "index": 0 } ]] },
+    "Enviar recordatorio WhatsApp": { "main": [[ { "node": "Registrar recordatorio en CRM", "type": "main", "index": 0 } ]] }
+  },
+  "settings": { "executionOrder": "v1", "timezone": "America/Mexico_City" },
+  "pinData": {}
+}
